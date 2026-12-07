@@ -2,11 +2,16 @@ spring:
   application:
     name: library
   datasource:
-    url: jdbc:mysql://localhost:3306/coding
+    url: jdbc:mysql://localhost:3307/coding_db_schema
     username: root
-    password: ROOT
+    password: root
     driverClassName: com.mysql.cj.jdbc.Driver
   jpa:
+    properties:
+      hibernate:
+        jdbc:
+          batch_size: 100
+        order_inserts: true
     show-sql: true
     hibernate:
       ddl-auto: update
@@ -24,3 +29,5 @@ spring:
             required: true
 mail:
   from: dsztacheta@gmail.com
+app:
+  base-url: http://localhost:8080

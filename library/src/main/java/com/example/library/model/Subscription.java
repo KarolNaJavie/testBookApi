@@ -3,9 +3,13 @@ package com.example.library.model;
 import jakarta.persistence.*;
 import lombok.*;
 
-import java.util.List;
-
 @Entity
+@Table(indexes = {
+        @Index(name = "idx_subscription_author", columnList = "author"),
+        @Index(name = "idx_subscription_category", columnList = "category"),
+        @Index(name = "idx_subscription_client_author", columnList = "client_id, author"),
+        @Index(name = "idx_subscription_client_category", columnList = "client_id, category")
+})
 @Getter
 @Setter
 @Builder

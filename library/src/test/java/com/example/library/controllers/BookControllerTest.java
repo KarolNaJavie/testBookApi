@@ -1,26 +1,31 @@
+
 package com.example.library.controllers;
 
-import com.example.library.config.CustomUserDetailsService;
-import com.example.library.config.SecurityConfig;
+import com.example.library.model.Book;
 import com.example.library.model.BookDTO;
-import com.example.library.services.BookService;
+import com.example.library.repository.BookRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.context.annotation.Import;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import tools.jackson.databind.ObjectMapper;
 
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.*;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import java.util.List;
 
-@Import(SecurityConfig.class)
-@WebMvcTest(BookController.class)
+import static org.hamcrest.Matchers.is;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class BookControllerTest {
 
     @Autowired
@@ -29,54 +34,77 @@ class BookControllerTest {
     @Autowired
     private ObjectMapper objectMapper;
 
-    @MockitoBean
-    private CustomUserDetailsService customUserDetailsService;
-
-    @MockitoBean
-    private BookService bookService;
+    @Autowired
+    private BookRepository bookRepository;
 
     @Test
     @WithMockUser(roles = "ADMIN")
-    void shouldAddBookWhenAdmin() throws Exception {
+    void testAddBook_ResultsInBookBeingCreated() throws Exception {
 
-        BookDTO bookDTO = new BookDTO();
+        BookDTO bookDTO = BookDTO.builder()
+                .title("The Shining")
+                .author("Stephen King")
+                .category("Horror")
+                .build();
 
-        when(bookService.addBook(any(BookDTO.class)))
-                .thenReturn(bookDTO);
+        String requestBody = objectMapper.writeValueAsString(bookDTO);
 
-        mockMvc.perform(MockMvcRequestBuilders.post("/book/add")
+        mockMvc.perform(post("/book/add")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(bookDTO)))
-                .andExpect(status().isOk());
+                        .content(requestBody))
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title", is("The Shining")))
+                .andExpect(jsonPath("$.author", is("Stephen King")))
+                .andExpect(jsonPath("$.category", is("Horror")));
 
-        verify(bookService, times(1))
-                .addBook(any(BookDTO.class));
+        List<Book> books = bookRepository.findAll();
+
+        org.junit.jupiter.api.Assertions.assertEquals(1, books.size());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                "The Shining", books.get(0).getTitle());
     }
 
     @Test
     @WithMockUser(roles = "USER")
-    void shouldReturnForbiddenWhenUser() throws Exception {
+    void testAddBook_UserWithoutAdminRole_ResultInForbidden() throws Exception {
 
-        BookDTO bookDTO = new BookDTO();
+        BookDTO bookDTO = BookDTO.builder()
+                .title("The Shining")
+                .author("Stephen King")
+                .category("Horror")
+                .build();
 
-        mockMvc.perform(MockMvcRequestBuilders.post("/book/add")
+        String requestBody = objectMapper.writeValueAsString(bookDTO);
+
+        mockMvc.perform(post("/book/add")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(bookDTO)))
+                        .content(requestBody))
+                .andDo(print())
                 .andExpect(status().isForbidden());
 
-        verifyNoInteractions(bookService);
+        org.junit.jupiter.api.Assertions.assertEquals(
+                0, bookRepository.count());
     }
 
     @Test
-    void shouldReturnUnauthorizedWhenNotAuthenticated() throws Exception {
+    void testAddBook_NotAuthenticated_ResultInUnauthorized() throws Exception {
 
-        BookDTO bookDTO = new BookDTO();
+        BookDTO bookDTO = BookDTO.builder()
+                .title("The Shining")
+                .author("Stephen King")
+                .category("Horror")
+                .build();
 
-        mockMvc.perform(MockMvcRequestBuilders.post("/book/add")
+        String requestBody = objectMapper.writeValueAsString(bookDTO);
+
+        mockMvc.perform(post("/book/add")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(bookDTO)))
+                        .content(requestBody))
+                .andDo(print())
                 .andExpect(status().isUnauthorized());
 
-        verifyNoInteractions(bookService);
+        org.junit.jupiter.api.Assertions.assertEquals(
+                0, bookRepository.count());
     }
 }

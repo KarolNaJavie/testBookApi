@@ -1,9 +1,6 @@
 package com.example.library.services;
 
-import com.example.library.exceptions.UserAlreadySubscibedException;
-import com.example.library.exceptions.UserNotActivatedException;
-import com.example.library.exceptions.UserNotAuthenticatedException;
-import com.example.library.exceptions.UserNotFoundException;
+import com.example.library.exceptions.*;
 import com.example.library.model.Client;
 import com.example.library.model.ClientDTO;
 import com.example.library.model.Subscription;
@@ -11,10 +8,15 @@ import com.example.library.model.SubscriptionDTO;
 import com.example.library.repository.ClientRepository;
 import com.example.library.repository.SubscriptionRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.security.SecureRandom;
+import java.util.Base64;
+import java.time.LocalDateTime;
 
 
 @Service
@@ -25,11 +27,17 @@ public class ClientService {
     private final MailService mailService;
     private final SubscriptionRepository subscriptionRepository;
 
+    @Value("${app.base-url}")
+    private String baseUrl;
+
     public ClientDTO register(ClientDTO clientDTO) {
 
         if (clientRepository.findByEmail(clientDTO.getEmail()).isPresent()) {
-            throw new RuntimeException("User with this email already exists");
+            throw new UserAlreadyExistsException(
+                    "User with this email already exists"
+            );
         }
+        String activationToken = generateActivationToken();
 
         Client client = Client.builder()
                 .name(clientDTO.getName())
@@ -37,10 +45,17 @@ public class ClientService {
                 .email(clientDTO.getEmail())
                 .activated(false)
                 .password(passwordEncoder.encode(clientDTO.getPassword()))
+                .activationToken(activationToken)
+                .activationTokenExpiresAt(LocalDateTime.now().plusHours(24))
                 .build();
 
         Client savedClient = clientRepository.save(client);
-        mailService.sendConfirmation(client.getEmail(), "Potwierdz adres email: http://localhost:8080/user/activate/" + savedClient.getId());
+
+        mailService.sendConfirmation(
+                client.getEmail(),
+                "Potwierdź adres email: " + baseUrl
+                        + "/user/activate?token=" + activationToken
+        );
 
         return ClientDTO.builder()
                 .name(savedClient.getName())
@@ -49,11 +64,20 @@ public class ClientService {
                 .build();
     }
 
-    public void activateClient(Long userId) {
-        Client client = clientRepository.findById(userId)
-                .orElseThrow(() -> new UserNotFoundException("Client not found"));
+    @Transactional
+    public void activateClient(String token) {
+
+        Client client = clientRepository.findByActivationToken(token)
+                .orElseThrow(() ->
+                        new IllegalArgumentException("Invalid activation token"));
+
+        if (client.getActivationTokenExpiresAt().isBefore(LocalDateTime.now())) {
+            throw new IllegalArgumentException("Activation token expired");
+        }
 
         client.setActivated(true);
+        client.setActivationToken(null);
+        client.setActivationTokenExpiresAt(null);
 
         clientRepository.save(client);
     }
@@ -155,5 +179,16 @@ public class ClientService {
         if (!client.getActivated()) {
             throw new UserNotActivatedException("User adress was not confirmed!");
         }
+    }
+
+    private final SecureRandom secureRandom = new SecureRandom();
+
+    private String generateActivationToken() {
+        byte[] token = new byte[32];
+        secureRandom.nextBytes(token);
+
+        return Base64.getUrlEncoder()
+                .withoutPadding()
+                .encodeToString(token);
     }
 }
