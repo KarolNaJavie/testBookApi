@@ -1,85 +1,159 @@
+
 package com.example.library.controllers;
 
-import com.example.library.config.CustomUserDetailsService;
-import com.example.library.config.SecurityConfig;
+import com.example.library.model.Client;
 import com.example.library.model.ClientDTO;
+import com.example.library.model.Subscription;
 import com.example.library.model.SubscriptionDTO;
-import com.example.library.services.ClientService;
-
+import com.example.library.repository.ClientRepository;
+import com.example.library.repository.SubscriptionRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.context.annotation.Import;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.ObjectMapper;
 
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.verify;
+import java.time.LocalDateTime;
+
+import static org.hamcrest.Matchers.is;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@WebMvcTest(ClientController.class)
-@Import(SecurityConfig.class)
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class ClientControllerTest {
 
     @Autowired
     private MockMvc mockMvc;
 
-    @MockitoBean
-    private ClientService clientService;
+    @Autowired
+    private ObjectMapper objectMapper;
 
-    @MockitoBean
-    private CustomUserDetailsService customUserDetailsService;
+    @Autowired
+    private ClientRepository clientRepository;
+
+    @Autowired
+    private SubscriptionRepository subscriptionRepository;
 
     @Test
-    @WithMockUser(roles = "USER")
-    void shouldRegisterClient() throws Exception {
+    void testRegister_ResultsInClientBeingCreated() throws Exception {
+
+        ClientDTO clientDTO = ClientDTO.builder()
+                .name("Jan")
+                .surname("Kowalski")
+                .email("jan@test.com")
+                .password("Password123!")
+                .build();
+
+        String body = objectMapper.writeValueAsString(clientDTO);
 
         mockMvc.perform(post("/user/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{}"))
-                .andExpect(status().isOk());
-
-        verify(clientService).register(any(ClientDTO.class));
-    }
-
-    @Test
-    @WithMockUser(roles = "USER")
-    void shouldActivateClient() throws Exception {
-
-        mockMvc.perform(get("/user/activate/1"))
+                        .content(body))
+                .andDo(print())
                 .andExpect(status().isOk())
-                .andExpect(content().string(
-                        "Account activated successfully!"));
+                .andExpect(jsonPath("$.name", is("Jan")))
+                .andExpect(jsonPath("$.surname", is("Kowalski")))
+                .andExpect(jsonPath("$.email", is("jan@test.com")));
 
-        verify(clientService).activateClient(1L);
+        Client client = clientRepository.findByEmail("jan@test.com")
+                .orElseThrow();
+
+        org.junit.jupiter.api.Assertions.assertFalse(client.getActivated());
     }
 
     @Test
-    @WithMockUser(roles = "USER")
-    void shouldAddSubscription() throws Exception {
+    void testActivateClient_ResultsInClientBeingActivated() throws Exception {
+
+        Client client = clientRepository.save(Client.builder()
+                .name("Jan")
+                .surname("Kowalski")
+                .email("jan@test.com")
+                .password("encodedPassword")
+                .activated(false)
+                .activationToken("test-token")
+                .activationTokenExpiresAt(LocalDateTime.now().plusHours(24))
+                .build());
+
+        mockMvc.perform(get("/user/activate")
+                        .param("token", "test-token"))
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(content().string("Account activated successfully!"));
+
+        Client activated = clientRepository.findById(client.getId())
+                .orElseThrow();
+
+        org.junit.jupiter.api.Assertions.assertTrue(activated.getActivated());
+        org.junit.jupiter.api.Assertions.assertNull(activated.getActivationToken());
+    }
+
+    @Test
+    @WithMockUser(username = "jan@test.com")
+    void testAddSubscription_ResultsInSubscriptionBeingCreated() throws Exception {
+
+        Client client = clientRepository.save(Client.builder()
+                .name("Jan")
+                .surname("Kowalski")
+                .email("jan@test.com")
+                .password("encodedPassword")
+                .activated(true)
+                .build());
+
+        SubscriptionDTO dto = SubscriptionDTO.builder()
+                .author("Stephen King")
+                .build();
 
         mockMvc.perform(post("/user/subscription")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{}"))
+                        .content(objectMapper.writeValueAsString(dto)))
+                .andDo(print())
                 .andExpect(status().isOk());
 
-        verify(clientService).addSubscription(
-                any(SubscriptionDTO.class));
+        org.junit.jupiter.api.Assertions.assertTrue(
+                subscriptionRepository.existsByClientIdAndAuthor(
+                        client.getId(), "Stephen King")
+        );
     }
 
     @Test
-    @WithMockUser(roles = "USER")
-    void shouldRemoveSubscription() throws Exception {
+    @WithMockUser(username = "jan@test.com")
+    void testRemoveSubscription_ResultsInSubscriptionBeingRemoved() throws Exception {
+
+        Client client = clientRepository.save(Client.builder()
+                .name("Jan")
+                .surname("Kowalski")
+                .email("jan@test.com")
+                .password("encodedPassword")
+                .activated(true)
+                .build());
+
+        subscriptionRepository.save(Subscription.builder()
+                .client(client)
+                .author("Stephen King")
+                .build());
+
+        SubscriptionDTO dto = SubscriptionDTO.builder()
+                .author("Stephen King")
+                .build();
 
         mockMvc.perform(delete("/user/subscription")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{}"))
+                        .content(objectMapper.writeValueAsString(dto)))
+                .andDo(print())
                 .andExpect(status().isOk());
 
-        verify(clientService).removeSubscription(
-                any(SubscriptionDTO.class));
+        org.junit.jupiter.api.Assertions.assertFalse(
+                subscriptionRepository.existsByClientIdAndAuthor(
+                        client.getId(), "Stephen King")
+        );
     }
 }

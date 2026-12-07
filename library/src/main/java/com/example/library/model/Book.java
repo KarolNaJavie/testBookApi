@@ -1,14 +1,16 @@
 package com.example.library.model;
 
-import jakarta.persistence.Entity;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.Id;
+import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
 @Entity
+@Table(indexes = {
+        @Index(name = "idx_book_author", columnList = "author"),
+        @Index(name = "idx_book_category", columnList = "category")
+})
 @Data
 @NoArgsConstructor
 @Builder

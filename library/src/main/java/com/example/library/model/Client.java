@@ -6,6 +6,8 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.time.LocalDateTime;
+
 @Entity
 @Data
 @Builder
@@ -23,4 +25,8 @@ public class Client {
     @Column(unique = true, nullable = false)
     private String email;
     private String password;
+
+    @Column(unique = true)
+    private String activationToken;
+    private LocalDateTime activationTokenExpiresAt;
 }

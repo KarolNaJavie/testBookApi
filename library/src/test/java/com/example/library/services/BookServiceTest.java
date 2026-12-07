@@ -1,127 +1,73 @@
 
 package com.example.library.services;
 
-import com.example.library.model.*;
+import com.example.library.model.Book;
+import com.example.library.model.BookDTO;
 import com.example.library.repository.BookRepository;
-import com.example.library.repository.ClientRepository;
-import com.example.library.repository.NotificationRepository;
-import com.example.library.repository.SubscriptionRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Captor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.util.List;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 public class BookServiceTest {
 
+    @InjectMocks
+    private BookService bookService;
+
     @Mock
     private BookRepository bookRepository;
 
     @Mock
-    private ClientRepository clientRepository;
+    private NotificationAsyncService notificationAsyncService;
 
-    @Mock
-    private MailService mailService;
-
-    @Mock
-    private SubscriptionRepository subscriptionRepository;
-
-    @Mock
-    private NotificationRepository notificationRepository;
-
-    @InjectMocks
-    private BookService bookService;
+    @Captor
+    private ArgumentCaptor<Book> bookArgumentCaptor;
 
     @Test
-    public void testAddBookHappyPath() {
-        Book savedBook = Book.builder()
-                .id(1L)
-                .author("Stephen King")
-                .title("Mroczna Wieża")
-                .category("Fantasy")
-                .build();
-
+    void testAddBook_HappyPath_ResultInBookBeingAdded() {
         BookDTO bookDTO = BookDTO.builder()
+                .title("The Shining")
                 .author("Stephen King")
-                .title("Mroczna Wieża")
-                .category("Fantasy")
+                .category("Horror")
                 .build();
 
-        when(bookRepository.save(any(Book.class))).thenReturn(savedBook);
+        Book savedBook = Book.builder()
+                .title("The Shining")
+                .author("Stephen King")
+                .category("Horror")
+                .build();
 
-        when(subscriptionRepository.findMatchingSubscriptions(
-                "Stephen King", "Fantasy"
-        )).thenReturn(List.of());
+        when(bookRepository.save(any(Book.class)))
+                .thenReturn(savedBook);
 
+        // when - wywolujemy metode serwisu
         BookDTO result = bookService.addBook(bookDTO);
 
-        assertNotNull(result);
+        // then - weryfikujemy wynik i interakcje
+        verify(bookRepository).save(bookArgumentCaptor.capture());
+
+        assertEquals("The Shining",
+                bookArgumentCaptor.getValue().getTitle());
+
+        assertEquals("Stephen King",
+                bookArgumentCaptor.getValue().getAuthor());
+
+        assertEquals("Horror",
+                bookArgumentCaptor.getValue().getCategory());
+
+        assertEquals("The Shining", result.getTitle());
         assertEquals("Stephen King", result.getAuthor());
-        assertEquals("Mroczna Wieża", result.getTitle());
-        assertEquals("Fantasy", result.getCategory());
+        assertEquals("Horror", result.getCategory());
 
-        verify(bookRepository).save(any(Book.class));
+        verify(notificationAsyncService).createNotifications(savedBook);
 
-        verify(subscriptionRepository).findMatchingSubscriptions(
-                "Stephen King", "Fantasy"
-        );
-
-        verifyNoInteractions(notificationRepository);
-        verifyNoInteractions(mailService);
-        verifyNoInteractions(clientRepository);
-    }
-
-    @Test
-    public void testAddBookResultsInSendingNotification() {
-        Client client = mock(Client.class);
-        Subscription subscription = mock(Subscription.class);
-
-        BookDTO bookDTO = BookDTO.builder()
-                .author("Stephen King")
-                .title("Mroczna Wieża")
-                .category("Fantasy")
-                .build();
-
-        Book savedBook = Book.builder()
-                .id(1L)
-                .author("Stephen King")
-                .title("Mroczna Wieża")
-                .category("Fantasy")
-                .build();
-
-        when(client.getId()).thenReturn(1L);
-        when(subscription.getClient()).thenReturn(client);
-
-        when(bookRepository.save(any(Book.class))).thenReturn(savedBook);
-
-        when(subscriptionRepository.findMatchingSubscriptions(
-                "Stephen King", "Fantasy"
-        )).thenReturn(List.of(subscription));
-
-        when(notificationRepository.existsByClientIdAndBookId(1L, 1L))
-                .thenReturn(false);
-
-        bookService.addBook(bookDTO);
-
-        verify(bookRepository).save(any(Book.class));
-
-        verify(subscriptionRepository).findMatchingSubscriptions(
-                "Stephen King", "Fantasy"
-        );
-
-        verify(notificationRepository).existsByClientIdAndBookId(1L, 1L);
-
-        verify(notificationRepository).save(any(Notification.class));
-
-        verifyNoInteractions(mailService);
-        verifyNoInteractions(clientRepository);
+        verifyNoMoreInteractions(bookRepository, notificationAsyncService);
     }
 }
